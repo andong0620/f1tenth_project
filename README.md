@@ -20,7 +20,7 @@ a 1/10-scale autonomous race car (RoboRacer / F1TENTH-style) that drives a close
 
 **Wall vs. obstacle.** Each scan is split into clusters of consecutive points with an adaptive breakpoint threshold. A cluster is an obstacle only if it is **short** and lies **inside the forward corridor**. The length check is what stops the outer wall of a corner from being mistaken for an obstacle (right panel).
 
-**Tests.** All 117 tests pass (`python -m pytest`: 17 passed, 100 xpassed, 0 failed).
+**Tests.** All 128 tests pass (`python -m pytest`: 28 passed, 100 xpassed, 0 failed).
 The two speed-selection functions (`speed_from_front`, `speed_from_steer`) belong to a teammate (hardware/control); this repository carries **temporary** implementations, marked `TODO`, so the controllers can be driven end to end until the teammate's version replaces them.
 
 ![Offline closed-loop run](docs/offline_gap_alt.png)
@@ -102,6 +102,15 @@ python sim/offline_sim.py gap                 # closed loop, no ROS (Windows/mac
 python sim/offline_sim.py wall --boxes none --plot docs/offline_wall.png
 ```
 
+On the car (Jetson, TEA driver running; steps in [docs/lidar_check.md](docs/lidar_check.md)):
+
+```bash
+bash tools/tea_net_check.sh                                   # before starting the driver
+python3 tools/tea_check.py spec                               # 20 Hz, 0.24°, ±150°
+python3 tools/tea_check.py orient --expect 45 --topic /scan_filtered   # box front-left: flip / yaw offset
+python3 tools/tea_check.py all --expect 45 --save tea.npz --topic /scan_filtered
+```
+
 With Ubuntu 22.04 and [f1sim_ms](https://github.com/leemyungsub324/f1sim_ms) installed (team TODO 4-0):
 
 ```bash
@@ -135,7 +144,8 @@ Parameters come from `config/params.yaml`, a copy of the team `safe.yaml` (`gap_
 - [x] Box maps with the f1sim_ms obstacle generator, latency study and tuning (`sim/sim_eval.py`, `config/delay_tuned.yaml`)
 - [x] Planner survey (Follow the Gap, wall follow, pure pursuit, lookahead, MPC): [docs/planner_research.md](docs/planner_research.md)
 - [x] Pure pursuit steering option for gap follow, compared in simulation (`config/pursuit.yaml`)
-- [ ] LiDAR output and `base_link → laser` check on the car, measure rear axle → LiDAR and wheelbase: [docs/lidar_check.md](docs/lidar_check.md)
+- [x] On-car YDLIDAR TEA check tools from the TEA user manual: `tools/tea_net_check.sh` (Ethernet link, IP, ping, TCP 8090, ROS topic) and `tools/tea_check.py` (rate, resolution, ±150° span, orientation/flip, distance error, static noise vs ±3 cm; `--npz` re-checks saved scans without ROS)
+- [ ] Run them on the car, check `base_link → laser`, measure rear axle → LiDAR and wheelbase: [docs/lidar_check.md](docs/lidar_check.md)
 - [ ] Port to the team repository (`lidar` branch, PR)
 - [ ] Gap follow in the f1sim_ms simulator with RViz, screen recording for the proposal
 - [ ] Mode switching WALL ↔ GAP in simulation, then on the real car (pipe section)
