@@ -42,19 +42,65 @@
 | gap `lidar_x` (pursuit 모드) | 목표점을 base_link 로 옮겨 조향 계산 |
 | 시뮬 `--lidar-x`, f1sim_ms `scan_distance_to_base_link` | 시뮬과 실차를 같게 |
 
-## 4. 실차 확인 순서
+## 4. 실차 확인 순서 (도구: `tools/tea_net_check.sh`, `tools/tea_check.py`)
+
+근거는 YDLIDAR TEA 사용자 매뉴얼(EAI, 2023)이다. TEA 는 USB가 아니라 **이더넷(TCP)** 으로 붙는다.
+
+| 항목 | 값 (매뉴얼 / 팀 `tea.yaml`) |
+|---|---|
+| 전원 | 12 V (매뉴얼은 12 V 1 A 어댑터, 데이터시트 9~28 V) |
+| IP / 마스크 | 192.168.0.11 / 255.255.255.0. 젯슨은 192.168.0.x (11 아님) 고정 IP |
+| TCP 포트 | 8090 (`baudrate` 자리에 쓴다) |
+| 종류 | `lidar_type` 0 (TOF), `device_type` 1 (TCP) |
+| 주기 | 20 Hz → 빔 간격 0.24°, 300° 안 약 1250점 |
+| 좌표 | 0° 정면, +90° 왼쪽, -90° 오른쪽 (REP-103 과 같다). 케이블 쪽 60° 가 사각 |
+
+**0. 젯슨 없이 미리 (Windows 노트북):** TEA 를 노트북 랜 포트에 꽂고 12 V 를 준 뒤, 노트북 IP 를 192.168.0.100/24 로 바꾸고
+EaiLidarTest (ydlidar.com 다운로드) 로 점이 나오는지 본다. 방화벽에서 EaiLidarTest 를 허용해야 한다 (매뉴얼 1.2절).
+
+**1. 연결** (드라이버를 켜기 전)
+
+```bash
+bash tools/tea_net_check.sh            # 링크 → IP 대역 → ping → TCP 8090 → ROS 토픽 순서로 본다
+```
+
+**2. 드라이버를 켠 뒤 사양 확인**
 
 ```bash
 export ROS_DOMAIN_ID=2
 source ~/2026AUTOLAB_team2/install/setup.bash
-ros2 topic hz /scan                  # TEA 약 20 Hz (설정에 따라 다름)
-ros2 topic hz /scan_filtered         # 같은 주기로 나와야 scan_filter 가 산다
-ros2 run tf2_ros tf2_echo base_link laser   # x ≈ 0.27, z ≈ 0.154 가 나와야 한다
-python3 scripts/scan_report.py bags/pipe_1  # 주파수, 유효 각도, 잡음
+python3 tools/tea_check.py live                           # 1초마다 Hz, 빔 수, 유효 각도, 앞/왼/오 거리
+python3 tools/tea_check.py spec --expect-frame laser_frame   # 주기 20 Hz, 분해능 0.24°, ±150°, 유효 비율
+ros2 run tf2_ros tf2_echo base_link laser                 # x ≈ 0.27, z ≈ 0.154
 ```
 
-1. **방향**: 차 **왼쪽 앞 45°, 1 m** 에 박스를 둔다. RViz(Fixed Frame `base_link`)에서 점이 +x, +y 쪽에 찍혀야 한다. 반대면 `scan_filter.flip`, 90° 돌아가 있으면 `yaw_offset_deg` 를 고친다.
-2. **거리**: 정면 1.00 m 에 박스 → `/scan_filtered` 정면 빔이 약 1.00 m (LiDAR 기준). RViz에서는 base_link 기준 약 1.27 m 에 찍힌다.
-3. **시야**: ±150° 안에 차체(카메라 타워, 케이블)가 찍히지 않는지 본다.
-4. **줄자 실측**: 후륜축 중심 → TEA 중심(x), TEA 중심 → 앞범퍼, 후륜축 → 앞바퀴축(= wheelbase), 후륜축 → 뒤범퍼.
-5. 값을 팀 레포 `mount.yaml`, `vesc.yaml`, `safe.yaml` 과 이 레포 `config/pursuit.yaml` 에 넣고, 시뮬은 `--lidar-x <실측값>` 으로 다시 돌린다.
+- 유효 각도가 한쪽만 짧으면 팀 `tea.yaml` 의 `sample_rate` 를 25 로 (fixed_resolution 이 스캔 끝을 자른다).
+
+**3. 방향** (가장 중요): 차 **왼쪽 앞 45°, 약 1 m** 에 박스 하나, 주변 1.5 m 는 비운다.
+
+```bash
+python3 tools/tea_check.py orient --expect 45 --topic /scan_filtered
+```
+
+- `좌우가 뒤집힘` → `scan_filter.flip`, `각도가 어긋남` → `scan_filter.yaw_offset_deg` 를 제안값으로 고친다.
+- 오른쪽(`--expect -45`)과 정면(`--expect 0`)도 한 번씩 본다.
+
+**4. 거리**: 정면에 박스, TEA 중심(원통 축)에서 박스 면까지 줄자로 잰다.
+
+```bash
+python3 tools/tea_check.py dist --expect-dist 1.00 --topic /scan_filtered   # 오차 ±3 cm 안
+```
+
+RViz(Fixed Frame `base_link`)에서는 같은 박스가 약 1.27 m 에 찍힌다 (후륜축 → TEA 0.27 m).
+
+**5. 정지 잡음과 원본 저장**: 차를 세우고 시야에서 사람이 빠진다.
+
+```bash
+python3 tools/tea_check.py all --expect 45 --save tea_$(date +%m%d).npz --topic /scan_filtered
+python3 tools/tea_check.py all --expect 45 --npz tea_1203.npz      # 나중에 노트북에서 ROS 없이 다시 판정
+```
+
+**6. 시야와 줄자 실측**
+- ±150° 안에 차체(카메라 타워, 케이블)가 찍히지 않는지 `live` 의 유효 비율과 RViz 로 본다.
+- 줄자: 후륜축 중심 → TEA 중심(x), TEA 중심 → 앞범퍼, 후륜축 → 앞바퀴축(= wheelbase), 후륜축 → 뒤범퍼.
+- 값을 팀 레포 `mount.yaml`, `vesc.yaml`, `safe.yaml` 과 이 레포 `config/pursuit.yaml` 에 넣고, 시뮬은 `--lidar-x <실측값>` 으로 다시 돌린다.
