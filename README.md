@@ -61,7 +61,7 @@ Wall follow is fine with the defaults at every lag tested. An earlier version of
 | pure pursuit, cap 1.2 m | 4/5 | – | 4/5 | – |
 | **pure pursuit, cap 1.0 m** | 5/5, 3.5° | 5/5, 2.5° | 5/5, 2.1° | 5/5, 1.9° |
 
-Wobble is the mean change of the steering command per control step. Pure pursuit halves it and keeps 0.1–0.15 m more clearance from walls and boxes. A longer cap steers too gently to dodge the centre box; 1.0 m passes every map at every lag. Values are in `config/pursuit.yaml`. The old behaviour is the default, so the team `safe.yaml` works unchanged. Background and paper notes are in [docs/planner_research.md](docs/planner_research.md).
+Wobble is the mean change of the steering command per control step. Pure pursuit halves it and keeps 0.1–0.15 m more clearance from walls and boxes. A longer cap steers too gently to dodge the centre box; 1.0 m passes every map at every lag. Values are in `config/pursuit.yaml`. The old behaviour is the default for the sim scripts here. The team ROS node reads every field from YAML and stops at start-up if one is missing, so add all four keys to the team `safe.yaml` (`steer_mode: angle` keeps the old behaviour). Background and paper notes are in [docs/planner_research.md](docs/planner_research.md).
 
 **Corridor width and LiDAR position matter.** At 1.2 m, the f1sim_ms car (0.58 × 0.31 m) hits the corners even with no lag; at 1.5 m it does not. The real corridor width, the car's minimum turning radius and the LiDAR position (rear axle → LiDAR, LiDAR → front bumper) must be measured before final tuning.
 
