@@ -58,5 +58,5 @@ FGM 원 논문: Sezer & Gokasan, *A novel obstacle avoidance algorithm: "Follow 
 
 - [ ] 실차에서 `wheelbase`, 후륜축 → LiDAR 거리 실측 → `config/pursuit.yaml` 값 교체 ([lidar_check.md](lidar_check.md))
 - [ ] RViz(ROS 브리지)에서 `steer_mode: pursuit` 로 AUTO 모드 주행 비교
-- [ ] 결과가 좋으면 팀 레포 `lidar` 브랜치 PR: `GapParams` 에 기본값 있는 필드 4개 추가라서 `safe.yaml` 을 안 고쳐도 기존 동작은 그대로다
+- [ ] 결과가 좋으면 팀 레포 `lidar` 브랜치 PR: `GapParams` 에 필드 4개 추가. 팀 노드(`load_params`)는 yaml 에 없는 값이 있으면 멈추므로 `safe.yaml` 에 4개를 같이 넣는다 (`steer_mode: angle` 이면 기존 동작 그대로)
 - [ ] 카메라 구간 `lane_follow` 의 lookahead(1.5 m)와 gap의 1.0 m가 다른 이유를 Proposal에 한 줄로 정리
