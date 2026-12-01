@@ -29,7 +29,8 @@ class GapParams:
     slow_dist: float            # m, 전방 거리가 이 이하면 min_speed
     fast_dist: float            # m, 전방 거리가 이 이상이면 max_speed
     max_steer_deg: float        # 조향각 제한
-    # 아래 4개는 기본값이 있어서 팀 safe.yaml 에 없어도 된다 (없으면 예전과 똑같이 동작).
+    # 아래 4개는 기본값이 있어서 이 레포의 sim 스크립트는 yaml 에 없어도 예전과 똑같이 돈다.
+    # 팀 ROS 노드(load_params)는 yaml 에 없는 필드가 있으면 시작하자마자 멈춘다 → 팀 safe.yaml 에 4개를 꼭 넣는다.
     steer_mode: str = 'angle'   # 'angle': 목표점 각도 = 조향각 / 'pursuit': pure pursuit 식
     wheelbase: float = 0.33     # m, 축간 거리 (pursuit 에서만). RoboRacer 표준 차체. 실측으로 바꾼다
     lidar_x: float = 0.27       # m, base_link(후륜축) → LiDAR 전방 거리 (pursuit 에서만). mount.yaml 과 맞춘다
