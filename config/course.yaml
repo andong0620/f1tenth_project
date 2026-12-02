@@ -1,0 +1,34 @@
+# 코스 기억 (src/control/control/core/course.py) 파라미터.
+# legs 는 덕트 구간을 입구부터 "길이 m, 끝에서 꺾는 각 deg(왼쪽 +), 통로 폭 m" 로 적는다.
+# 실차 값은 시연 트랙에서 줄자로 대략 재서 넣는다. 파이프가 조금 밀려도 다시 잴 필요는 없다
+# (코너는 자이로로, 옆 위치는 벽으로 맞춘다). 아래 legs 는 sim/course_sim.py 의 시뮬 코스 값이다.
+
+course:
+  ros__parameters:
+    look: 2.5
+    snap_turn_deg: 45.0
+    snap_ratio: 0.5
+    snap_window: 2.0
+    snap_hold: 0.3
+    lateral_gain: 0.1
+    heading_gain: 0.1
+    heading_gate_deg: 20.0
+    lateral_width_tol: 0.25
+    learn_scale: 0.0          # 켜면 시뮬에서 나빠졌다 (docs/course_sim.md)
+    scale_limits: [0.8, 1.25]
+    fix_gain: 0.3
+    fix_window: 3.0
+    fix_gate: 1.5
+
+legs:
+  ccw: [[6.5, 90, 1.05], [8.0, 90, 1.2], [6.5, 0, 1.2]]
+  cw: [[6.5, -90, 1.2], [8.0, -90, 1.2], [6.5, 0, 1.05]]
+
+# 팀 레포 dwa_planner 노드(docs/port/dwa_planner_node.py)에 넣을 때는 safe.yaml 에 이렇게 (ROS 파라미터는 평평한 목록):
+# dwa_planner:
+#   ros__parameters:
+#     use_memory: true
+#     legs: [6.5, -90.0, 1.2, 8.0, -90.0, 1.2, 6.5, 0.0, 1.05]   # 시연 트랙에서 잰 값으로, 진행 방향에 맞게
+#     gyro_scale_deg: 1.0     # 자이로 값이 deg/s 면 1.0 (rad/s 면 57.2958)
+#     gyro_bias: -0.12        # 정지 상태 평균 (1201 bag 뷰어 값, 단위는 자이로와 같게)
+#     ... (위 course 파라미터와 config/dwa.yaml 값)

@@ -10,6 +10,12 @@ a 1/10-scale autonomous race car (RoboRacer / F1TENTH-style) that drives a close
 > The full team stack (ROS 2 Humble nodes, camera lane following, motor control, mode manager) lives in a private team repository.
 > This repository contains only the LiDAR planning part assigned to me, as plain Python with no ROS dependency.
 
+## Branch `dwa` (2026-12-03)
+
+DWA (Ackermann arcs with the measured 20° left / 13° right steering, latency, dead-end check) plus a light **course memory**
+(segment lengths and turn directions only, re-synced at each corner by the gyro and at the duct entry) that tells DWA where the track goes.
+Full-course simulation with randomly shifted pipes and random boxes: `python3 sim/course_sim.py`. Write-up in Korean: [docs/course_sim.md](docs/course_sim.md), [docs/dwa.md](docs/dwa.md).
+
 ## Results
 
 ![Follow-the-Gap demo](docs/gap_follow_demo.png)

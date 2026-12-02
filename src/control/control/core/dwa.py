@@ -16,11 +16,17 @@ Follow the Gap 은 "가장 깊은 틈" 방향을 고르고, 그 방향으로 정
 
 좌표: 스캔은 LiDAR 기준 REP-103 (x 전방, y 왼쪽 +, 각도 반시계 +), 무효는 NaN.
 원호와 출력 목표점은 후륜축(base_link) 기준. LiDAR 는 후륜축에서 lidar_x 앞.
-rclpy 를 import 하지 않는다. numpy 만 쓴다. (팀 규칙 1)
+rclpy 를 import 하지 않는다. numpy 와 OpenCV 만 쓴다. (팀 규칙 1)
+OpenCV 가 있으면 장애물 점으로 거리 지도(distance transform)를 한 번 만들어 원호 검사를 빠르게 한다.
 """
 from dataclasses import dataclass, field
 
 import numpy as np
+
+try:
+    import cv2
+except ImportError:  # OpenCV 가 없으면 점과의 거리를 직접 계산한다 (느리다)
+    cv2 = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,7 @@ class DwaParams:
     #   정면 빔이 빠질 때(1201_2018: 1.2 m 밖 거의 무효) 앞이 막힌 것으로 보여 늘 멈춘다.
     fov_deg: float = 240.0            # 쓸 시야각. 뒤쪽 점은 원호와 안 겹친다
     voxel: float = 0.04               # m, 점을 이 격자로 솎는다 (연산량)
+    grid_res: float = 0.02            # m, 거리 지도 격자 (OpenCV 있을 때)
 
     # 점수
     clear_cap: float = 0.4            # m, 여유 거리는 이 이상이면 같은 점수
@@ -135,16 +142,43 @@ def carry_points(points, dx, dy, dyaw):
     return np.stack([c * pts[:, 0] - s * pts[:, 1], s * pts[:, 0] + c * pts[:, 1]], axis=1)
 
 
-def clearance_along(poses, points, p):
+def distance_field(points, p):
+    """장애물 점 → 격자마다 가장 가까운 점까지 거리 (m). OpenCV 가 없거나 점이 없으면 None.
+
+    Returns: (field, x0, y0, res). field[i, j] 는 (x0 + j·res, y0 + i·res) 의 거리.
+    """
+    if cv2 is None or len(points) == 0:
+        return None
+    res = p.grid_res
+    reach = p.max_range + 1.0
+    x0, y0 = -1.0, -reach
+    w, h = int(np.ceil((reach - x0) / res)) + 1, int(np.ceil(2 * reach / res)) + 1
+    occ = np.full((h, w), 255, dtype=np.uint8)
+    j = np.clip(np.round((points[:, 0] - x0) / res).astype(int), 0, w - 1)
+    i = np.clip(np.round((points[:, 1] - y0) / res).astype(int), 0, h - 1)
+    occ[i, j] = 0
+    field = cv2.distanceTransform(occ, cv2.DIST_L2, cv2.DIST_MASK_PRECISE) * res
+    return field, x0, y0, res
+
+
+def clearance_along(poses, points, p, field=None):
     """경로 위 자세마다 몸통 원과 가장 가까운 점까지의 여유 (m). 음수면 부딪힌다. (K,)"""
     if len(points) == 0:
         return np.full(len(poses), np.inf)
     cx = np.asarray(p.body_circles_x, dtype=float)
     c, s = np.cos(poses[:, 2])[:, None], np.sin(poses[:, 2])[:, None]
     centers = np.stack([poses[:, 0:1] + c * cx, poses[:, 1:2] + s * cx], axis=2).reshape(-1, 2)
-    # 원 중심 근처의 점만 보면 충분하다
-    d2 = ((centers[:, None, :] - points[None, :, :]) ** 2).sum(axis=2).min(axis=1)
-    return np.sqrt(d2).reshape(len(poses), len(cx)).min(axis=1) - p.body_radius
+    if field is not None:
+        grid, x0, y0, res = field
+        h, w = grid.shape
+        j = np.round((centers[:, 0] - x0) / res).astype(int)
+        i = np.round((centers[:, 1] - y0) / res).astype(int)
+        inside = (j >= 0) & (j < w) & (i >= 0) & (i < h)
+        d = np.full(len(centers), p.max_range)
+        d[inside] = grid[i[inside], j[inside]]
+    else:
+        d = np.sqrt(((centers[:, None, :] - points[None, :, :]) ** 2).sum(axis=2).min(axis=1))
+    return d.reshape(len(poses), len(cx)).min(axis=1) - p.body_radius
 
 
 def free_length(clear, step):
@@ -208,6 +242,7 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
     if extra_points is not None and len(extra_points):
         pts = np.vstack([pts, np.asarray(extra_points, dtype=float).reshape(-1, 2)])
     v = p.plan_speed if speed is None else max(float(speed), 0.0)
+    field = distance_field(pts, p)
 
     front = np.abs(angles) <= np.radians(p.front_half_deg)
     fr = ranges[front]
@@ -225,13 +260,13 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
         head = lead_in(prev_steer, d1, v, p)
         first = arc(*head[-1], steer_to_kappa(d1, p.wheelbase), p.commit_dist, p.step)
         stem = np.vstack([head, first])
-        c_stem = clearance_along(stem, pts, p)
+        c_stem = clearance_along(stem, pts, p, field)
         stem_free = free_length(c_stem, p.step)
         best, best_path, best_free = -np.inf, stem, stem_free
         if stem_free >= len(stem) * p.step - 1e-9:      # 1단까지 안 부딪힐 때만 2단을 본다
             for d2 in branches:
                 tail = arc(*stem[-1], steer_to_kappa(d2, p.wheelbase), branch_len, p.step)
-                c_tail = clearance_along(tail, pts, p)
+                c_tail = clearance_along(tail, pts, p, field)
                 t_free = free_length(c_tail, p.step)
                 ratio = t_free / branch_len
                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
