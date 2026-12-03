@@ -9,7 +9,7 @@ Follow the Gap 은 "가장 깊은 틈" 방향을 고르고, 그 방향으로 정
 2. 1단 원호: 후보 조향 δ1 으로 commit_dist 만큼 간다. 좌우 한계가 다르다 (왼쪽 20°, 오른쪽 13°).
 3. 2단 원호: 1단 끝에서 다시 n_branch 개로 갈라 horizon 까지 간다.
    "1단은 안전한데 그 뒤로는 어디로 가도 막히는" 후보(막다른 곳)를 여기서 걸러낸다.
-4. 점수: 여유 거리 + 2단까지 막히지 않은 길이 + 끝에서 정면으로 트인 거리 + 앞으로 간 거리 − 조향 변화.
+4. 점수: 여유 거리(최솟값과 경로 평균) + 2단까지 막히지 않은 길이 + 끝에서 정면으로 트인 거리 + 앞으로 간 거리 − 조향 변화.
 
 무효 빔(검은 덕트에서 TEA 빔이 안 돌아오는 것)은 unknown_range 에 장애물이 있는 것으로 본다.
 빈 곳으로 보면 벽 쪽 원호가 안전해 보이고, 0 으로 보면 앞이 다 막혀 보인다.
@@ -62,6 +62,7 @@ class DwaParams:
 
     # 점수
     clear_cap: float = 0.4            # m, 여유 거리는 이 이상이면 같은 점수
+    clear_mean_ratio: float = 0.5     # 여유 점수 = (1−r)·최솟값 + r·경로 평균. 평균이 있어야 치우친 차가 가운데로 돌아온다
     free_cap: float = 2.5             # m, 끝에서 정면 트인 거리 상한
     probe_half_width: float = 0.2     # m, 끝에서 정면을 볼 띠의 반폭
     w_clear: float = 1.0
@@ -271,8 +272,10 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
                 ratio = t_free / branch_len
                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
                 end_free = probe_ahead(end, pts, p) if ratio >= 1.0 else 0.0
-                clear = min(c_stem.min(), c_tail[:max(1, int(t_free / p.step))].min())
-                val = (p.w_clear * np.clip(clear, 0.0, p.clear_cap) / p.clear_cap
+                along = np.concatenate([c_stem, c_tail[:max(1, int(t_free / p.step))]])
+                capped = np.clip(along, 0.0, p.clear_cap)
+                clear = (1.0 - p.clear_mean_ratio) * capped.min() + p.clear_mean_ratio * capped.mean()
+                val = (p.w_clear * clear / p.clear_cap
                        + p.w_path * ratio
                        + p.w_end_free * end_free / p.free_cap
                        + p.w_progress * max(end[0], 0.0) / p.horizon)

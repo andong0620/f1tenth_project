@@ -26,6 +26,7 @@ dwa:
     voxel: 0.04
 
     clear_cap: 0.4
+    clear_mean_ratio: 0.5
     free_cap: 2.5
     probe_half_width: 0.2
     w_clear: 1.0

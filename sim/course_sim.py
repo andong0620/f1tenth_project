@@ -81,7 +81,7 @@ WALL_SIDES = {'top': (0, 1, 0, 6), 'left': (2, 6, 6, 10), 'bottom': (6, 7, 10, 1
 LEGS = {'ccw': [[6.5, 90, 1.05], [8.0, 90, 1.2], [6.5, 0, 1.2]],
         'cw': [[6.5, -90, 1.2], [8.0, -90, 1.2], [6.5, 0, 1.05]]}
 
-CAR = dict(wheelbase=0.323, lidar_x=0.27, left_deg=20.0, right_deg=13.0, rate_deg=180.0, latency=0.25,
+CAR = dict(wheelbase=0.323, lidar_x=0.27, left_deg=float(os.environ.get('SIM_LEFT_DEG', 20.0)), right_deg=float(os.environ.get('SIM_RIGHT_DEG', 13.0)), rate_deg=180.0, latency=0.25,
            circles_x=(0.06, 0.17, 0.28), radius=0.144, v_lane=0.6)
 METHODS = ['team', 'wall+gap', 'dwa', 'dwa+memory', 'dwa+truth']
 
