@@ -19,7 +19,7 @@ Follow the Gap 은 "가장 깊은 틈" 방향을 고르고, 그 방향으로 정
 rclpy 를 import 하지 않는다. numpy 와 OpenCV 만 쓴다. (팀 규칙 1)
 OpenCV 가 있으면 장애물 점으로 거리 지도(distance transform)를 한 번 만들어 원호 검사를 빠르게 한다.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -240,8 +240,12 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
     ranges = np.asarray(ranges, dtype=float)
     angles = np.asarray(angles, dtype=float)
     pts = scan_points(ranges, angles, p)
+    # 트인 거리(probe_ahead)는 실제로 돌아온 점만으로 잰다. 무효 빔을 둔 unknown_range 의 가상 벽은 충돌 검사용이다.
+    # 가상 벽까지 세면 정확히 직진하는 원호만 그 점들에 걸려 손해를 보고, 살짝 비켜 가는 원호가 이긴다 (12/3 테스트).
+    known = scan_points(ranges, angles, replace(p, unknown_range=0.0))
     if extra_points is not None and len(extra_points):
-        pts = np.vstack([pts, np.asarray(extra_points, dtype=float).reshape(-1, 2)])
+        extra = np.asarray(extra_points, dtype=float).reshape(-1, 2)
+        pts, known = np.vstack([pts, extra]), np.vstack([known, extra])
     v = p.plan_speed if speed is None else max(float(speed), 0.0)
     field = distance_field(pts, p)
 
@@ -271,7 +275,7 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
                 t_free = free_length(c_tail, p.step)
                 ratio = t_free / branch_len
                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
-                end_free = probe_ahead(end, pts, p) if ratio >= 1.0 else 0.0
+                end_free = probe_ahead(end, known, p) if ratio >= 1.0 else 0.0
                 along = np.concatenate([c_stem, c_tail[:max(1, int(t_free / p.step))]])
                 capped = np.clip(along, 0.0, p.clear_cap)
                 clear = (1.0 - p.clear_mean_ratio) * capped.min() + p.clear_mean_ratio * capped.mean()
