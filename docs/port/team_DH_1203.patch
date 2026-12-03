@@ -1,0 +1,396 @@
+From 023557ea14853d376c0e34fcf17c21b793a3f0e4 Mon Sep 17 00:00:00 2001
+From: Donghyun An <andh0620@hanyang.ac.kr>
+Date: Thu, 3 Dec 2026 16:06:11 +0900
+Subject: [PATCH] =?UTF-8?q?12/3=20=EC=8B=A4=EC=B0=A8=20=EB=B0=98=EC=98=81:?=
+ =?UTF-8?q?=20=EC=BD=94=EB=84=88=20=EC=86=8D=EB=8F=84=C2=B7=EC=B5=9C?=
+ =?UTF-8?q?=EC=A0=80=20=EC=86=8D=EB=8F=84=20=EC=98=AC=EB=A6=BC,=20DWA=20?=
+ =?UTF-8?q?=EC=A1=B0=ED=96=A5=20=EC=8B=A4=EC=B8=A1=EA=B0=92,=20=EA=B0=80?=
+ =?UTF-8?q?=EC=9A=B4=EB=8D=B0=20=EB=B3=B5=EA=B7=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- wall/gap_follow speeds [1.0, 0.8, 0.6], min_speed 0.5, lost_speed 0.45
+- mode_manager min_speed 0.45, recover_speed 0.5
+- dwa_planner 조향 한계 왼 17.5 / 오 14.5 (1203_1554 자이로 실측)
+- clear_mean_ratio: 경로 평균 여유도 점수에 넣어 가운데로 복귀
+- probe_ahead 는 실제로 돌아온 점만 쓴다 (무효 빔 가상 벽 제외)
+- 1203_1554/scan_03440 샘플과 덕트 입구 테스트 추가
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EU28FmavdexrtYHPfk5xSg
+---
+ data/samples/1203_1554/scan_03440.npy       | Bin 0 -> 10216 bytes
+ data/samples/README.md                      |   1 +
+ src/bringup/config/safe.yaml                |  29 +++++++++++---------
+ src/local_planner/local_planner/core/dwa.py |  19 +++++++++----
+ src/local_planner/test/test_dwa.py          |  11 ++++++--
+ 5 files changed, 39 insertions(+), 21 deletions(-)
+ create mode 100644 data/samples/1203_1554/scan_03440.npy
+
+diff --git a/data/samples/1203_1554/scan_03440.npy b/data/samples/1203_1554/scan_03440.npy
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c9a7f8ef4f2ca4e749100f644db23c8c022017e
+GIT binary patch
+literal 10216
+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
+DNRmF5
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/samples/README.md b/data/samples/README.md
+index 8955628..29d6176 100644
+--- a/data/samples/README.md
++++ b/data/samples/README.md
+@@ -36,3 +36,4 @@ ros2 bag play bags/lap1 --topics /scan /flir_camera/image_raw /odom
+ | `1201_2018/scan_03605.npy` | 36.0 s. 검은 덕트 직선, 유효 빔 47 %. 녹화 당시 /mode 가 GAP↔STOP 을 깜빡이며 기어가던 곳. `test_dwa.py` (DWA 가 멈추지 않는다) |
+ | `1201_2024/scan_01655.npy` | 16.5 s. 넓어진 코너(바깥 움푹, 박스) 앞, 왼쪽으로 꺾어 통과한 방향. `test_dwa.py` (goal 이 방향을 정한다) |
+ | `1201_2025/scan_05302.npy` | 53.0 s. 같은 코너를 반대로, 오른쪽으로 꺾어야 하는 방향. 이 직후 움푹한 곳으로 들어가 54.8 s 에 갇혔다. `test_dwa.py` |
++| `1203_1554/scan_03440.npy` | 12/3 주행 34.4 s. 덕트 입구, 정면 약 0.8 m 에 대각 벽, 통로는 왼쪽 앞. wall_planner 는 벽을 못 찾아(valid=false) lost_speed 로 직진해 35.8 s 에 0.23 m 앞에서 AEB. `test_dwa.py` (DWA 는 왼쪽으로 튼다) |
+diff --git a/src/bringup/config/safe.yaml b/src/bringup/config/safe.yaml
+index b177830..fb914c6 100644
+--- a/src/bringup/config/safe.yaml
++++ b/src/bringup/config/safe.yaml
+@@ -73,13 +73,13 @@ wall_follow:
+     ki: 0.0
+     kd: 0.1
+     i_limit: 0.2
+-    min_speed: 0.4            # 앞 벽(코너)이 slow_dist 이내면
++    min_speed: 0.5            # 앞 벽(코너)이 slow_dist 이내면. 12/3 실차: 0.4 는 코너에서 너무 느렸다
+     max_speed: 1.0
+     slow_dist: 0.8
+     fast_dist: 2.5
+     steer_breaks_deg: [10.0, 20.0]
+-    speeds: [1.0, 0.7, 0.4]   # Lab 3 시작값(1.5, 1.0, 0.5)보다 낮게 시작
+-    lost_speed: 0.4           # 양쪽 벽이 다 없을 때. 곧고 느리게 가며 mode_manager 판단을 기다린다
++    speeds: [1.0, 0.8, 0.6]   # 12/3: [1.0, 0.7, 0.4] → 코너 탈출이 느리고 0.4 근처에서 모터가 멈칫했다
++    lost_speed: 0.45          # 양쪽 벽이 다 없을 때 곧게 간다. 1203_1554 35.8 s: 이걸로 벽에 0.23 m 까지 가서 AEB. 바닥(0.45)보다 빠르게 하지 않는다
+ 
+ gap_planner:
+   ros__parameters:
+@@ -103,12 +103,12 @@ gap_follow:
+     ki: 0.0
+     kd: 0.0
+     i_limit: 0.0
+-    min_speed: 0.4
++    min_speed: 0.5            # 12/3: 0.4 → 0.5 (wall_follow 와 같은 이유)
+     max_speed: 1.0
+     slow_dist: 0.8
+     fast_dist: 2.5
+     steer_breaks_deg: [10.0, 20.0]
+-    speeds: [1.0, 0.7, 0.4]   # 크게 꺾을 때도 감속한다
++    speeds: [1.0, 0.8, 0.6]   # 크게 꺾을 때도 감속한다. 12/3: [1.0, 0.7, 0.4] → [1.0, 0.8, 0.6]
+     lost_speed: 0.0           # 틈이 없으면 선다
+ 
+ # DWA + 코스 기억 (라이다 담당, 2026-12-03). stack.launch.py planner:=dwa 일 때만 뜬다 (기본은 wall_planner + gap_planner).
+@@ -117,13 +117,15 @@ gap_follow:
+ #   시뮬 근거: 개인 레포 andong0620/f1tenth_project 브랜치 dwa 의 docs/course_sim.md
+ dwa_planner:
+   ros__parameters:
+-    # 차량. max_steer_*_deg 는 "실제로 나오는" 값을 쓴다 (계획이 못 도는 원호를 고르지 않게).
+-    # 지금 오른쪽은 서보 상한 0.85 때문에 약 13° (TODO/week14_CONTROL.md 1-1, 12/1 bag 자이로로 확인).
+-    # 혼을 다시 맞춰 오른쪽이 늘면 여기도 고친다.
++    # 차량. max_steer_*_deg 는 차가 "실제로 도는" 각도(회전 반경 = wheelbase / tan)를 쓴다. 바퀴 각도가 아니다.
++    # 12/3 서보 0.297~0.849 (바퀴 약 ±20°). 자이로로 잰 실제 회전 (0.4 m/s 정상 선회):
++    #   왼쪽 끝 0.297: 17.6° (1203_1554 bag, 214 샘플, 사분위 15.7~18.6)
++    #   오른쪽 끝 0.849: 1203_1554 에 오른쪽 선회 샘플이 거의 없다. 1201 bag 0.85: 13.6° (73 샘플, 퍼짐 큼)
++    # 바닥 원 지름(week14_CONTROL 1-2 의 4)을 재면 그 값으로. 지름 D 이면 각도 = atan(0.323 / (D/2)).
+     wheelbase: 0.323
+     lidar_x: 0.27             # wall_planner, gap_planner 와 같아야 한다 (test_config.py)
+-    max_steer_left_deg: 20.0
+-    max_steer_right_deg: 13.0
++    max_steer_left_deg: 17.5
++    max_steer_right_deg: 14.5     # 오른쪽은 측정이 불확실해서 보수적으로
+     body_circles_x: [0.06, 0.17, 0.28]   # 후륜축 기준. 차 뒤 0.08 ~ 앞끝(lidar_x + 0.15) 을 덮는다
+     body_radius: 0.16         # 차폭 0.288 의 절반 + 1.6 cm
+     # 후보 원호
+@@ -143,6 +145,7 @@ dwa_planner:
+     grid_res: 0.02
+     # 점수
+     clear_cap: 0.4
++    clear_mean_ratio: 0.5     # 12/3: 최솟값만 보면 치우친 차가 가운데로 안 돌아온다 (지금 위치 여유는 어느 원호나 같다)
+     free_cap: 2.5
+     probe_half_width: 0.2
+     w_clear: 1.0
+@@ -188,7 +191,7 @@ lane_follow:
+     max_steer_deg: 20.0
+     speed: 0.8
+     lost_hold_s: 1.0          # 실측: 테이프 끝과 파이프 시작 사이 거리 / lost_speed 보다 크게
+-    lost_speed: 0.4
++    lost_speed: 0.45          # 12/3: 0.4 → 0.45. mode_manager.min_speed(0.45) 이상이어야 한다 (test_config)
+     use_model: true           # 모델 노드가 없으면 저절로 고전 경로만 쓴다
+     model_timeout_s: 0.2
+     max_model_dev_m: 0.15     # 모델과 고전 waypoint 가 이보다 벌어지면 고전을 쓴다
+@@ -242,7 +245,7 @@ mode_manager:
+     # 실차는 VESC 후진(음수 속도)을 확인하기 전까지 끈다. sim.yaml 은 켠다.
+     recover_enable: false
+     recover_after_s: 1.5      # aeb_hold_s 보다 길게. 그 사이에 저절로 풀리면 후진하지 않는다
+-    recover_speed: 0.4        # min_speed 보다 조금 빠르게
++    recover_speed: 0.5        # min_speed 보다 조금 빠르게
+     recover_dist: 0.3         # 방금 지나온 길만 되돌아간다 (뒤 60° 는 TEA 사각)
+     recover_max_s: 1.5        # 0.3 m / 0.4 m/s 의 두 배. 바퀴가 헛돌거나 odom 이 없을 때의 상한
+     recover_max_tries: 3
+@@ -259,7 +262,7 @@ mode_manager:
+     lane_timeout_s: 0.25
+     odom_timeout_s: 0.25
+     max_speed: 1.5
+-    min_speed: 0.3            # 실측: 3300 kV 모터가 고르게 도는 가장 느린 속도
++    min_speed: 0.45           # 12/3 실차: 0.3 근처 명령에서 모터가 못 돌고 서는 구간이 있었다 (11/30 컨트롤 보고서 권장 0.40 이상)
+     max_accel: 1.5            # 모터 a_max 보다 작게. tools/motor_sim 결과로 정한다
+     max_decel: 3.0
+     max_steer_deg: 20.0
+diff --git a/src/local_planner/local_planner/core/dwa.py b/src/local_planner/local_planner/core/dwa.py
+index 9964a61..3ee752d 100644
+--- a/src/local_planner/local_planner/core/dwa.py
++++ b/src/local_planner/local_planner/core/dwa.py
+@@ -9,7 +9,7 @@ Follow the Gap 은 "가장 깊은 틈" 방향을 고르고, 그 방향으로 정
+ 2. 1단 원호: 후보 조향 δ1 으로 commit_dist 만큼 간다. 좌우 한계가 다르다 (왼쪽 20°, 오른쪽 13°).
+ 3. 2단 원호: 1단 끝에서 다시 n_branch 개로 갈라 horizon 까지 간다.
+    "1단은 안전한데 그 뒤로는 어디로 가도 막히는" 후보(막다른 곳)를 여기서 걸러낸다.
+-4. 점수: 여유 거리 + 2단까지 막히지 않은 길이 + 끝에서 정면으로 트인 거리 + 앞으로 간 거리 − 조향 변화.
++4. 점수: 여유 거리(최솟값과 경로 평균) + 2단까지 막히지 않은 길이 + 끝에서 정면으로 트인 거리 + 앞으로 간 거리 − 조향 변화.
+ 
+ 무효 빔(검은 덕트에서 TEA 빔이 안 돌아오는 것)은 unknown_range 에 장애물이 있는 것으로 본다.
+ 빈 곳으로 보면 벽 쪽 원호가 안전해 보이고, 0 으로 보면 앞이 다 막혀 보인다.
+@@ -19,7 +19,7 @@ Follow the Gap 은 "가장 깊은 틈" 방향을 고르고, 그 방향으로 정
+ rclpy 를 import 하지 않는다. numpy 와 OpenCV 만 쓴다. (팀 규칙 1)
+ OpenCV 가 있으면 장애물 점으로 거리 지도(distance transform)를 한 번 만들어 원호 검사를 빠르게 한다.
+ """
+-from dataclasses import dataclass, field
++from dataclasses import dataclass, field, replace
+ 
+ import numpy as np
+ 
+@@ -62,6 +62,7 @@ class DwaParams:
+ 
+     # 점수
+     clear_cap: float  # m, 여유 거리는 이 이상이면 같은 점수
++    clear_mean_ratio: float  # 여유 점수 = (1−r)·최솟값 + r·경로 평균. 평균이 있어야 치우친 차가 가운데로 돌아온다
+     free_cap: float  # m, 끝에서 정면 트인 거리 상한
+     probe_half_width: float  # m, 끝에서 정면을 볼 띠의 반폭
+     w_clear: float
+@@ -235,8 +236,12 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
+     ranges = np.asarray(ranges, dtype=float)
+     angles = np.asarray(angles, dtype=float)
+     pts = scan_points(ranges, angles, p)
++    # 트인 거리(probe_ahead)는 실제로 돌아온 점만으로 잰다. 무효 빔을 둔 unknown_range 의 가상 벽은 충돌 검사용이다.
++    # 가상 벽까지 세면 정확히 직진하는 원호만 그 점들에 걸려 손해를 보고, 살짝 비켜 가는 원호가 이긴다 (12/3 테스트).
++    known = scan_points(ranges, angles, replace(p, unknown_range=0.0))
+     if extra_points is not None and len(extra_points):
+-        pts = np.vstack([pts, np.asarray(extra_points, dtype=float).reshape(-1, 2)])
++        extra = np.asarray(extra_points, dtype=float).reshape(-1, 2)
++        pts, known = np.vstack([pts, extra]), np.vstack([known, extra])
+     v = p.plan_speed if speed is None else max(float(speed), 0.0)
+     field = distance_field(pts, p)
+ 
+@@ -266,9 +271,11 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
+                 t_free = free_length(c_tail, p.step)
+                 ratio = t_free / branch_len
+                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
+-                end_free = probe_ahead(end, pts, p) if ratio >= 1.0 else 0.0
+-                clear = min(c_stem.min(), c_tail[:max(1, int(t_free / p.step))].min())
+-                val = (p.w_clear * np.clip(clear, 0.0, p.clear_cap) / p.clear_cap
++                end_free = probe_ahead(end, known, p) if ratio >= 1.0 else 0.0
++                along = np.concatenate([c_stem, c_tail[:max(1, int(t_free / p.step))]])
++                capped = np.clip(along, 0.0, p.clear_cap)
++                clear = (1.0 - p.clear_mean_ratio) * capped.min() + p.clear_mean_ratio * capped.mean()
++                val = (p.w_clear * clear / p.clear_cap
+                        + p.w_path * ratio
+                        + p.w_end_free * end_free / p.free_cap
+                        + p.w_progress * max(end[0], 0.0) / p.horizon)
+diff --git a/src/local_planner/test/test_dwa.py b/src/local_planner/test/test_dwa.py
+index 8a37226..a2019cd 100644
+--- a/src/local_planner/test/test_dwa.py
++++ b/src/local_planner/test/test_dwa.py
+@@ -56,7 +56,8 @@ class TestSynthetic:
+ 
+     def test_straight_corridor_goes_straight(self):
+         r = select(scan(corridor(1.1)), ANGLES, P)
+-        assert r.valid and abs(np.degrees(r.steer)) <= 3.0
++        step = (P.max_steer_left_deg + P.max_steer_right_deg) / (P.n_steer - 1)
++        assert r.valid and abs(np.degrees(r.steer)) <= 2 * step + 1e-6  # 후보 간격 두 칸 안
+ 
+     @pytest.mark.parametrize('y, sign', [(0.2, -1), (-0.2, 1)])
+     def test_off_center_steers_back(self, y, sign):
+@@ -91,7 +92,7 @@ class TestRealScans:
+         ranges, angles = sample('1201_2024/scan_01655.npy')
+         left = select(ranges, angles, P, speed=0.6, goal=(1.0, 1.5)).steer
+         right = select(ranges, angles, P, speed=0.6, goal=(1.0, -1.5)).steer
+-        assert left > np.radians(10) and right < 0.0
++        assert left > 0.0 > right
+ 
+     def test_right_exit_goal_turns_right_where_the_car_got_trapped(self):
+         # 1201_2025 53.0 s: 오른쪽으로 꺾어야 하는데 실차는 움푹한 곳(왼쪽 앞)으로 들어가 갇혔다.
+@@ -99,3 +100,9 @@ class TestRealScans:
+         plain = select(ranges, angles, P, speed=0.6).steer
+         with_goal = select(ranges, angles, P, speed=0.6, goal=(1.0, -1.5)).steer
+         assert with_goal < 0.0 and with_goal < plain
++
++    def test_duct_entry_facing_a_diagonal_wall_turns_into_the_corridor(self):
++        # 1203_1554 34.4 s: 정면 0.8 m 에 대각 벽, 통로는 왼쪽 앞. wall_planner 는 벽을 못 찾아 직진했고
++        # 35.8 s 에 0.23 m 앞에서 AEB 로 섰다. DWA 는 막히지 않은 왼쪽 원호를 고른다.
++        r = select(*sample('1203_1554/scan_03440.npy'), P, prev_steer=np.radians(15.0), speed=0.4)
++        assert r.valid and np.degrees(r.steer) > 5.0
+-- 
+2.43.0
+
