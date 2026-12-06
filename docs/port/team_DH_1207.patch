@@ -1,0 +1,152 @@
+From d8eb7da7aa572b8fe1e18683200de8baafd4cbd1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 01:07:48 +0900
+Subject: [PATCH] =?UTF-8?q?12/7:=20DWA=20=EC=A1=B0=ED=96=A5=20=EC=A2=8C?=
+ =?UTF-8?q?=EC=9A=B0=2021=C2=B0,=20=EC=BD=94=EC=8A=A4=20=EA=B8=B0=EC=96=B5?=
+ =?UTF-8?q?=20=EA=B5=AC=EA=B0=84=20=EC=8B=A4=EC=B8=A1,=20U=20=EC=9E=90=20?=
+ =?UTF-8?q?=EC=9B=90=ED=98=B8=20=EC=96=B5=EC=A0=9C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- dwa_planner max_steer_left/right_deg 17.5/14.5 → 21/21
+  서보 0.15~1.0 뒤 자이로 실측: 오른쪽 명령 −20~−26° → 실제 −22.9° (1203_1727),
+  12/3 21시 DWA 주행은 덕트 시간 8~10 % 를 오른쪽 −14.5° 에 붙어 돌았다
+- course_cw.yaml legs [7.0, 7.0, 5.2] → [5.2, 6.5, 5.4] (1203_0000 덕트 2번, odom+자이로),
+  폭 1.15/1.3/1.05. course_ccw.yaml 은 거꾸로. 예전 값은 첫 코너 목표가 2 m 늦었다
+- core/dwa.py: 원호 끝 방향이 max_end_heading_deg(90°) 를 넘으면 끝의 트인 거리를 세지 않는다.
+  21° 면 1.8 m 안에서 123° 까지 말려, 넓은 곳을 보고 goal 을 이겼다 (1201_2024)
+- test_dwa: 21° 에서는 goal 없이도 오른쪽을 골라 with_goal <= plain 으로
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EU28FmavdexrtYHPfk5xSg
+---
+ src/bringup/config/course_ccw.yaml          |  6 +++---
+ src/bringup/config/course_cw.yaml           | 10 +++++++---
+ src/bringup/config/safe.yaml                | 15 +++++++++------
+ src/local_planner/local_planner/core/dwa.py |  6 +++++-
+ src/local_planner/test/test_dwa.py          |  4 +++-
+ 5 files changed, 27 insertions(+), 14 deletions(-)
+
+diff --git a/src/bringup/config/course_ccw.yaml b/src/bringup/config/course_ccw.yaml
+index 7600e2f..d9ee76f 100644
+--- a/src/bringup/config/course_ccw.yaml
++++ b/src/bringup/config/course_ccw.yaml
+@@ -5,9 +5,9 @@
+ #   길이: 덕트 입구(카메라 구간에서 덕트로 들어오는 곳) → 첫 코너 중심 → 다음 코너 중심 → ... → 덕트 끝
+ #   코너 중심 = 들어오는 통로 가운데 선과 나가는 통로 가운데 선이 만나는 점. 마지막 구간의 각은 0
+ #   S자 굽이처럼 45° 보다 작은 꺾임은 적지 않아도 된다.
+-# !! 아래 숫자는 12/1 bag 5개를 odom 으로 겹친 지도에서 눈으로 딴 추정이다 (속도 게인 미보정, ±10~20 %).
+-# !! 실차 전에 줄자로 재서 고친다. 파이프가 조금 밀린 정도면 다시 잴 필요 없다 (코너는 자이로, 옆은 벽으로 맞춘다).
++# 12/7: course_cw.yaml 의 실측(1203 bag, 시계 방향)을 거꾸로 이은 것. 반시계로 달린 bag 은 아직 없다.
++#   반시계로 돌면 덕트 입구가 시계 방향의 출구 쪽이라, 첫 구간 길이는 mode 가 바뀌는 곳에 따라 ±0.5 m 다를 수 있다.
+ dwa_planner:
+   ros__parameters:
+     use_memory: true
+-    legs: [5.2, 90.0, 1.05, 7.0, 90.0, 1.2, 7.0, 0.0, 1.2]
++    legs: [5.4, 90.0, 1.05, 6.5, 90.0, 1.3, 5.2, 0.0, 1.15]
+diff --git a/src/bringup/config/course_cw.yaml b/src/bringup/config/course_cw.yaml
+index 00da398..1710f48 100644
+--- a/src/bringup/config/course_cw.yaml
++++ b/src/bringup/config/course_cw.yaml
+@@ -5,9 +5,13 @@
+ #   길이: 덕트 입구(카메라 구간에서 덕트로 들어오는 곳) → 첫 코너 중심 → 다음 코너 중심 → ... → 덕트 끝
+ #   코너 중심 = 들어오는 통로 가운데 선과 나가는 통로 가운데 선이 만나는 점. 마지막 구간의 각은 0
+ #   S자 굽이처럼 45° 보다 작은 꺾임은 적지 않아도 된다.
+-# !! 아래 숫자는 12/1 bag 5개를 odom 으로 겹친 지도에서 눈으로 딴 추정이다 (속도 게인 미보정, ±10~20 %).
+-# !! 실차 전에 줄자로 재서 고친다. 파이프가 조금 밀린 정도면 다시 잴 필요 없다 (코너는 자이로, 옆은 벽으로 맞춘다).
++# 12/7: 1203_0000(safe, 0.7 m/s) 덕트 2번과 1203_2111(fast, 1.5 m/s) 3번을 odom + VESC 자이로로 다시 쟀다.
++#   길이 = /mode 가 LANE → WALL/GAP 으로 바뀐 곳부터 odom 거리 (코스 기억이 세는 것과 같은 기준).
++#   코너 중심 = 자이로 누적 45°·135° 지점. safe: 5.02/4.98 m, 11.60/11.62 m, 덕트 끝 16.9/17.2 m
++#   fast 는 5.2~5.9 m 로 길게 나온다 (바퀴 헛돎). 그래서 safe 값을 쓴다. 코너는 자이로로 다시 맞춘다.
++#   폭 = corridor_pose 직선 구간 중앙값 (가운데 구간은 S자 굽이라 샘플이 적다).
++#   예전 7.0 m 로 다시 돌려 보면 첫 코너 목표가 실제보다 2 m 늦게 꺾였다 (실제 3.0 m, 기억 5.2 m 부터).
+ dwa_planner:
+   ros__parameters:
+     use_memory: true
+-    legs: [7.0, -90.0, 1.2, 7.0, -90.0, 1.2, 5.2, 0.0, 1.05]
++    legs: [5.2, -90.0, 1.15, 6.5, -90.0, 1.3, 5.4, 0.0, 1.05]
+diff --git a/src/bringup/config/safe.yaml b/src/bringup/config/safe.yaml
+index bdba99f..bf2d7c8 100644
+--- a/src/bringup/config/safe.yaml
++++ b/src/bringup/config/safe.yaml
+@@ -120,14 +120,16 @@ gap_follow:
+ dwa_planner:
+   ros__parameters:
+     # 차량. max_steer_*_deg 는 차가 "실제로 도는" 각도(회전 반경 = wheelbase / tan)를 쓴다. 바퀴 각도가 아니다.
+-    # 12/3 서보 0.297~0.849 (바퀴 약 ±20°). 자이로로 잰 실제 회전 (0.4 m/s 정상 선회):
+-    #   왼쪽 끝 0.297: 17.6° (1203_1554 bag, 214 샘플, 사분위 15.7~18.6)
+-    #   오른쪽 끝 0.849: 1203_1554 에 오른쪽 선회 샘플이 거의 없다. 1201 bag 0.85: 13.6° (73 샘플, 퍼짐 큼)
+-    # 바닥 원 지름(week14_CONTROL 1-2 의 4)을 재면 그 값으로. 지름 D 이면 각도 = atan(0.323 / (D/2)).
++    # 서보 0.15~1.0 으로 넓힌 뒤(12/3, follow 는 ±25°) 자이로로 잰 실제 회전 = atan(0.323 × 요레이트 / 속도):
++    #   오른쪽: 1203_1727 명령 −20~−26° → 실제 −22.9° (사분위 −20.0~−23.8, 0.54 m/s, 322 샘플)
++    #           DWA 명령 −14.5° → 0000 −14.5° (0.53 m/s), 2111 −14.7° (1.48 m/s). 이 범위에서는 덜 돌지 않는다
++    #   왼쪽: 바닥 원 24.7° (vesc.yaml). 시계 방향 코스라 주행 중 큰 왼쪽 선회 샘플은 아직 없다
++    # 12/3 21시 DWA 주행은 덕트 시간의 8~10 % 를 오른쪽 한계 −14.5° 에 붙어 돌았다 → 좌우 21° (실측보다 2° 이상 여유).
++    # 2.5 m/s 처럼 빠를 때 미끄러져 덜 돌면 고른 원호보다 바깥으로 나가니, fast 에서 코너를 스치면 여기부터 낮춘다.
+     wheelbase: 0.323
+     lidar_x: 0.265            # wall_planner, gap_planner 와 같아야 한다 (test_config.py)
+-    max_steer_left_deg: 17.5
+-    max_steer_right_deg: 14.5     # 오른쪽은 측정이 불확실해서 보수적으로
++    max_steer_left_deg: 21.0
++    max_steer_right_deg: 21.0
+     # 후륜축 기준 몸통 원 중심. 12/3 실측 몸통은 x −0.125(뒤 범퍼) ~ 0.425(앞 범퍼 = lidar_x 0.265 + 0.16), 폭 0.29.
+     # 반지름 0.16 원 5개가 네 귀퉁이까지 덮는다: 양 끝 원은 범퍼에서 sqrt(0.16² − 0.145²) = 0.068 안쪽, 간격 0.104.
+     # 예전 [0.06, 0.17, 0.28] 은 뒤 귀퉁이 7.5 cm, 앞 귀퉁이 4.5 cm, 뒤 범퍼 가운데 2.5 cm 가 원 밖이었다.
+@@ -154,6 +156,7 @@ dwa_planner:
+     clear_mean_ratio: 0.5     # 12/3: 최솟값만 보면 치우친 차가 가운데로 안 돌아온다 (지금 위치 여유는 어느 원호나 같다)
+     free_cap: 2.5
+     probe_half_width: 0.2
++    max_end_heading_deg: 90.0   # 12/7: 21° 면 1.8 m 안에서 123° 까지 말린다. 그런 원호가 넓은 곳을 보고 트였다고 이겼다 (1201_2024 에서 오른쪽 goal 을 무시)
+     w_clear: 1.0
+     w_path: 2.0
+     w_end_free: 1.5
+diff --git a/src/local_planner/local_planner/core/dwa.py b/src/local_planner/local_planner/core/dwa.py
+index 3ee752d..52d9417 100644
+--- a/src/local_planner/local_planner/core/dwa.py
++++ b/src/local_planner/local_planner/core/dwa.py
+@@ -65,6 +65,7 @@ class DwaParams:
+     clear_mean_ratio: float  # 여유 점수 = (1−r)·최솟값 + r·경로 평균. 평균이 있어야 치우친 차가 가운데로 돌아온다
+     free_cap: float  # m, 끝에서 정면 트인 거리 상한
+     probe_half_width: float  # m, 끝에서 정면을 볼 띠의 반폭
++    max_end_heading_deg: float  # 원호 끝 방향이 처음보다 이 이상 돌아가 있으면 끝의 트인 거리를 세지 않는다
+     w_clear: float
+     w_path: float  # 2단까지 막히지 않은 비율
+     w_end_free: float  # 끝에서 정면으로 트인 거리 (막다른 곳 벌점)
+@@ -271,7 +272,10 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
+                 t_free = free_length(c_tail, p.step)
+                 ratio = t_free / branch_len
+                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
+-                end_free = probe_ahead(end, known, p) if ratio >= 1.0 else 0.0
++                # 조향을 크게 주면 horizon 안에서 U 자로 말린다 (21° 로 1.8 m = 123°). 뒤를 향한 끝은 넓은 곳(움푹한 곳)을
++                # 보고 트였다고 착각하니, 끝 방향이 max_end_heading_deg 를 넘으면 트인 거리를 주지 않는다 (12/7).
++                ahead = ratio >= 1.0 and abs(end[2]) <= np.radians(p.max_end_heading_deg)
++                end_free = probe_ahead(end, known, p) if ahead else 0.0
+                 along = np.concatenate([c_stem, c_tail[:max(1, int(t_free / p.step))]])
+                 capped = np.clip(along, 0.0, p.clear_cap)
+                 clear = (1.0 - p.clear_mean_ratio) * capped.min() + p.clear_mean_ratio * capped.mean()
+diff --git a/src/local_planner/test/test_dwa.py b/src/local_planner/test/test_dwa.py
+index f317892..cad7dc0 100644
+--- a/src/local_planner/test/test_dwa.py
++++ b/src/local_planner/test/test_dwa.py
+@@ -102,6 +102,7 @@ class TestRealScans:
+ 
+     def test_goal_decides_the_side_at_the_widened_corner(self):
+         # 1201_2024 16.5 s: 넓어진 코너 앞. 실차는 왼쪽으로 꺾어 통과했다.
++        # 21° 에서는 왼쪽으로 U 자로 말린 원호가 넓은 곳을 보고 goal 을 이겼다 → max_end_heading_deg (12/7)
+         ranges, angles = sample('1201_2024/scan_01655.npy')
+         left = select(ranges, angles, P, speed=0.6, goal=(1.0, 1.5)).steer
+         right = select(ranges, angles, P, speed=0.6, goal=(1.0, -1.5)).steer
+@@ -112,7 +113,8 @@ class TestRealScans:
+         ranges, angles = sample('1201_2025/scan_05302.npy')
+         plain = select(ranges, angles, P, speed=0.6).steer
+         with_goal = select(ranges, angles, P, speed=0.6, goal=(1.0, -1.5)).steer
+-        assert with_goal < 0.0 and with_goal < plain
++        # 조향 한계 21° (12/7) 부터는 goal 없이도 오른쪽을 고른다. goal 이 그보다 왼쪽으로 끌면 안 된다
++        assert with_goal < 0.0 and with_goal <= plain
+ 
+     def test_duct_entry_facing_a_diagonal_wall_turns_into_the_corridor(self):
+         # 1203_1554 34.4 s: 정면 0.8 m 에 대각 벽, 통로는 왼쪽 앞. wall_planner 는 벽을 못 찾아 직진했고
+-- 
+2.43.0
+

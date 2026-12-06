@@ -16,7 +16,8 @@ ROS·f1sim 없이 numpy + matplotlib + pyyaml (+ OpenCV 있으면 빠름) 만으
 시도마다 바뀌는 것
 - 파이프 변형: 덕트 벽 꼭짓점을 표준편차 --deform (기본 0.1 m) 로 밀고, 각 변 전체도 같은 크기로 민다
 - 박스 --boxes 개 (0.3 m): 덕트 안 무작위. 차가 지나갈 틈(0.45 m)이 한쪽에라도 있는 곳만
-- odom 거리 배율 오차 ±10 %, 자이로 바이어스 0.5 °/s, 라이다 드롭아웃(검은 덕트) 과 잡음 2 cm
+- odom 거리 배율 오차 ±10 %, 자이로 바이어스 0.5 °/s, 라이다 드롭아웃과 잡음 2 cm
+  (SIM_DROPOUT=duct: 12/1 검은 덕트, 유효 27 % / 1203: 12/3 실측, 유효 약 90 % / none)
 
 차: 축간 0.323 m, 조향 왼쪽 20° / 오른쪽 13°, 변화율 180°/s, 명령 지연 0.25 s, 최고 0.7 m/s (차선 0.6 m/s)
 
@@ -83,6 +84,8 @@ LEGS = {'ccw': [[6.5, 90, 1.05], [8.0, 90, 1.2], [6.5, 0, 1.2]],
 
 CAR = dict(wheelbase=0.323, lidar_x=0.27, left_deg=float(os.environ.get('SIM_LEFT_DEG', 20.0)), right_deg=float(os.environ.get('SIM_RIGHT_DEG', 13.0)), rate_deg=180.0, latency=0.25,
            circles_x=(0.06, 0.17, 0.28), radius=0.144, v_lane=0.6)
+if os.environ.get('SIM_TEAM_PARAMS'):   # 12/3 팀 레포: 차체를 실측(앞뒤 범퍼까지)으로, 라이다 0.265 m
+    CAR.update(lidar_x=0.265, circles_x=(-0.057, 0.046, 0.15, 0.254, 0.357), radius=0.145)
 METHODS = ['team', 'wall+gap', 'dwa', 'dwa+memory', 'dwa+truth']
 
 
@@ -191,9 +194,12 @@ def scan_from(world, x, y, yaw, angles, rng):
                       c * px[:, 1] - s * py[:, 1], s * px[:, 1] + c * py[:, 1]], axis=1)
     r = raycast(angles, local, max_range=12.0)
     r = r + rng.normal(0.0, 0.02, r.size)
-    if os.environ.get('SIM_DROPOUT', 'duct') == 'duct':
-        p = 0.25 + 0.70 * np.clip((np.nan_to_num(r, nan=9.0) - 0.8) / 0.6, 0.0, 1.0)  # 검은 덕트
+    mode = os.environ.get('SIM_DROPOUT', 'duct')
+    if mode == 'duct':
+        p = 0.25 + 0.70 * np.clip((np.nan_to_num(r, nan=9.0) - 0.8) / 0.6, 0.0, 1.0)  # 검은 덕트 (12/1, 유효 27 %)
         r[rng.random(r.size) < p] = np.nan
+    elif mode == '1203':   # 12/3 bag: 덕트 안 ±120° 유효 88~92 %, 거리와 거의 무관
+        r[rng.random(r.size) < 0.1] = np.nan
     return r
 
 
@@ -229,6 +235,14 @@ def load_params():
     dp = M['DwaParams'](**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()
                            if k in M['DwaParams'].__dataclass_fields__})
     c = yaml.safe_load(open(ROOT / 'config' / 'course.yaml', encoding='utf-8'))['course']['ros__parameters']
+    team = os.environ.get('SIM_TEAM_PARAMS', '')
+    if team:   # 팀 레포 safe.yaml 의 dwa_planner 값을 그대로 쓴다 (실차에 올라가는 값). 속도 관련만 이 레포 값
+        t = yaml.safe_load((pathlib.Path(team).expanduser() / 'src/bringup/config/safe.yaml').read_text())
+        t = t['dwa_planner']['ros__parameters']
+        d = dict(d, **{k: v for k, v in t.items() if k in M['DwaParams'].__dataclass_fields__})
+        c = dict(c, **{k: v for k, v in t.items() if k in C.CourseParams.__dataclass_fields__})
+        dp = M['DwaParams'](**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()
+                               if k in M['DwaParams'].__dataclass_fields__})
     cp = C.CourseParams(**{k: v for k, v in c.items() if k in C.CourseParams.__dataclass_fields__})
     # 실험용 덮어쓰기: 환경변수 SIM_SET="horizon=2.4 look=3.0" (dwa 와 course 파라미터 이름으로)
     import dataclasses
@@ -285,6 +299,41 @@ class TeamStack:
         return out.steer, out.speed
 
 
+REC = dict(on=os.environ.get('SIM_RECOVER', '') == '1', after_s=1.0, speed=0.5, dist=0.4, max_s=1.5, tries=3,
+           reset_s=3.0, side_deg=90.0, rear_x=0.8, rear_half=0.25)
+
+
+def recover_step(rec, r, angles, steer, v_cmd, v, t, dt):
+    """DWA 무효(속도 0)가 after_s 넘게 이어지면 dist 만큼 후진. 조향은 앞쪽 빈 쪽의 반대 (머리가 빈 쪽으로 돈다)."""
+    q = REC
+    if rec['active']:
+        rec['moved'] += abs(v) * dt
+        x, y = r * np.cos(angles), r * np.sin(angles)
+        rear = np.any(np.isfinite(r) & (x < 0) & (x >= -q['rear_x']) & (np.abs(y) <= q['rear_half']))
+        if rec['moved'] >= q['dist'] or t - rec['start'] >= q['max_s'] or rear:
+            rec['active'], rec['since'] = False, t
+            return 0.0, 0.0
+        return rec['steer'], -q['speed']
+    if v_cmd > 0:
+        rec['since'] = None
+        rec['ok_since'] = rec['ok_since'] or t
+        if t - rec['ok_since'] >= q['reset_s']:
+            rec['tries'] = 0
+        return steer, v_cmd
+    rec['ok_since'] = None
+    rec['since'] = rec['since'] if rec['since'] is not None else t
+    if rec['tries'] < q['tries'] and t - rec['since'] >= q['after_s']:
+        lim = np.radians(q['side_deg'])
+        ok = np.isfinite(r)
+        left = np.median(r[ok & (angles > 0) & (angles <= lim)]) if np.any(ok & (angles > 0) & (angles <= lim)) else np.inf
+        right = np.median(r[ok & (angles < 0) & (angles >= -lim)]) if np.any(ok & (angles < 0) & (angles >= -lim)) else np.inf
+        side = 1.0 if left >= right else -1.0
+        rec.update(active=True, moved=0.0, start=t, tries=rec['tries'] + 1,
+                   steer=-side * np.radians(min(CAR['left_deg'], CAR['right_deg'])))
+        return rec['steer'], -q['speed']
+    return steer, 0.0
+
+
 OBS = dict(break_dist=0.1, break_ratio=0.05, corridor_width=0.6, d_obs=2.0, max_obstacle_len=0.8)  # 팀 safe.yaml
 
 
@@ -320,6 +369,7 @@ def run(method, direction, trial, laps, deform, n_boxes, keep_path=False, corner
     trace, result, t = [], 'timeout', 0.0
     moved_at, last_pos = 0.0, (x, y)
     goal = None
+    rec = dict(since=None, active=False, moved=0.0, start=0.0, tries=0, ok_since=None, steer=0.0)
     max_t = laps * total / 0.35 + 20.0
     while t < max_t:
         duct = in_duct(x, y)
@@ -353,6 +403,8 @@ def run(method, direction, trial, laps, deform, n_boxes, keep_path=False, corner
             else:
                 goal = None
             cmd_steer, cmd_v = M['follow_dwa'](r, angles, dp, prev_steer=cmd_steer, speed=v, goal=goal)
+            if REC['on']:   # DWA 가 막혀 섰을 때 짧게 후진 (팀 mode_manager RECOVER 와 같은 꼴, 트리거만 DWA 무효)
+                cmd_steer, cmd_v = recover_step(rec, r, angles, cmd_steer, cmd_v, v, t, dt)
         queue.append((cmd_steer, cmd_v))
         want, v_cmd = queue.pop(0)
         want = float(np.clip(want, -right, left))
@@ -497,7 +549,7 @@ def plot(args):
             ax.set_aspect('equal'); ax.set_xlim(-1.5, 9.5); ax.set_ylim(-9.5, 2.5); ax.grid(alpha=.3)
             ax.tick_params(labelsize=7)
     fig.suptitle(f'course sim, trial {k}: pipes deformed σ={args.deform} m, {args.boxes} boxes, '
-                 f'right steer 13°, yellow dashed = camera lane section', fontsize=10)
+                 f'steer L{CAR["left_deg"]:.0f}° R{CAR["right_deg"]:.0f}°, yellow dashed = camera lane section', fontsize=10)
     fig.tight_layout()
     pathlib.Path(args.plot).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.plot, dpi=90)

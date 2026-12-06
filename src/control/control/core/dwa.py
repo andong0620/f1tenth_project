@@ -65,6 +65,7 @@ class DwaParams:
     clear_mean_ratio: float = 0.5     # 여유 점수 = (1−r)·최솟값 + r·경로 평균. 평균이 있어야 치우친 차가 가운데로 돌아온다
     free_cap: float = 2.5             # m, 끝에서 정면 트인 거리 상한
     probe_half_width: float = 0.2     # m, 끝에서 정면을 볼 띠의 반폭
+    max_end_heading_deg: float = 90.0   # 원호 끝 방향이 처음보다 이 이상 돌아가 있으면 끝의 트인 거리를 세지 않는다
     w_clear: float = 1.0
     w_path: float = 2.0               # 2단까지 막히지 않은 비율
     w_end_free: float = 1.5           # 끝에서 정면으로 트인 거리 (막다른 곳 벌점)
@@ -275,7 +276,10 @@ def select(ranges, angles, p, prev_steer=0.0, speed=None, extra_points=None, goa
                 t_free = free_length(c_tail, p.step)
                 ratio = t_free / branch_len
                 end = tail[min(len(tail) - 1, max(0, int(round(t_free / p.step)) - 1))]
-                end_free = probe_ahead(end, known, p) if ratio >= 1.0 else 0.0
+                # 조향을 크게 주면 horizon 안에서 U 자로 말린다 (21° 로 1.8 m = 123°). 뒤를 향한 끝은 넓은 곳(움푹한 곳)을
+                # 보고 트였다고 착각하니, 끝 방향이 max_end_heading_deg 를 넘으면 트인 거리를 주지 않는다 (12/7).
+                ahead = ratio >= 1.0 and abs(end[2]) <= np.radians(p.max_end_heading_deg)
+                end_free = probe_ahead(end, known, p) if ahead else 0.0
                 along = np.concatenate([c_stem, c_tail[:max(1, int(t_free / p.step))]])
                 capped = np.clip(along, 0.0, p.clear_cap)
                 clear = (1.0 - p.clear_mean_ratio) * capped.min() + p.clear_mean_ratio * capped.mean()
