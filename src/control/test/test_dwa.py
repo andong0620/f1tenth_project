@@ -5,9 +5,11 @@
 import numpy as np
 import pytest
 
+from dataclasses import replace
+
 from control.core.dwa import (
-    DwaParams, arc, carry_points, follow_dwa, plan_dwa, scan_points, select, steer_candidates,
-    steer_to_kappa)
+    DwaParams, arc, carry_points, follow_dwa, plan_dwa, plan_speed, scan_points, select, speed_limited,
+    steer_candidates, steer_to_kappa, stop_speed)
 from perception.core.synth import beam_angles, box, corridor, raycast, to_car_frame
 
 P = DwaParams()
@@ -104,3 +106,57 @@ class TestOutput:
     def test_speed_within_limits(self):
         _, speed = follow_dwa(scan(corridor(1.1)), ANGLES, P)
         assert P.min_speed <= speed <= P.max_speed
+
+
+FAST = replace(P, max_lat_accel=3.0, brake_decel=3.0, horizon_time=1.3, commit_time=0.6, corner_radius=0.84,
+               max_steer_left_deg=21.0, max_steer_right_deg=21.0, max_speed=2.0, min_speed=0.5,
+               clear_slow=0.05, clear_fast=0.3)
+
+
+class TestFast:
+    """fast 브랜치: 속도에 따른 조향 한계와 속도 계획. 0 이면 예전과 같다."""
+
+    def test_off_by_default(self):
+        assert speed_limited(P, 2.0) == (P, P)
+        assert plan_speed(select(scan(corridor(1.2, 6.0)), ANGLES, P), P) == float('inf')
+
+    def test_steer_limit_shrinks_with_speed(self):
+        slow, _ = speed_limited(FAST, 0.5)
+        fast, tail = speed_limited(FAST, 2.0)
+        assert slow.max_steer_left_deg == pytest.approx(21.0)
+        # 2.0 m/s, 옆 3 m/s² → atan(0.323 × 3 / 4) = 13.6°
+        assert fast.max_steer_left_deg == pytest.approx(np.degrees(np.arctan(0.323 * 3.0 / 4.0)))
+        assert tail.max_steer_left_deg == pytest.approx(21.0)     # 2단은 줄이지 않고 plan_speed 가 감속한다
+        assert fast.horizon == pytest.approx(2.6) and fast.commit_dist == pytest.approx(1.2)
+
+    def test_stop_speed_stops_within_the_distance(self):
+        v = stop_speed(1.5, FAST)
+        travel = v * FAST.latency + v * v / (2 * FAST.brake_decel)
+        assert travel == pytest.approx(1.5 - FAST.stop_margin)
+        assert stop_speed(0.2, FAST) == 0.0
+
+    def test_corner_ahead_slows_down(self):
+        r = select(scan(corridor(1.2, 6.0)), ANGLES, FAST, speed=2.0)
+        free = plan_speed(r, FAST, None, 2.0)
+        near = plan_speed(r, FAST, 1.0, 2.0)
+        v_c = np.sqrt(3.0 * 0.84)
+        assert near == pytest.approx(np.sqrt(v_c ** 2 + 2 * 3.0 * (1.0 - 0.84)))
+        assert near < free
+
+    def test_follow_keeps_full_speed_on_a_straight_and_slows_for_a_turn(self):
+        steer, v = follow_dwa(scan(corridor(1.2, 6.0)), ANGLES, FAST, speed=2.0)
+        assert abs(np.degrees(steer)) < 3.0 and v > 1.8
+        # 왼쪽으로 꺾이는 ㄱ 코너 (폭 1.2 m, 정면 벽까지 2.2 m): 크게 꺾는 길을 고르니 코너 속도 근처로 줄인다
+        corner = np.array([[-5.0, -0.6, 2.2, -0.6], [2.2, -0.6, 2.2, 5.0],
+                           [-5.0, 0.6, 1.0, 0.6], [1.0, 0.6, 1.0, 5.0]])
+        steer, v = follow_dwa(scan(corner), ANGLES, FAST, speed=2.0)
+        assert steer > 0.0 and v < 1.8
+
+    def test_narrow_gap_slows_down(self):
+        # 폭 1.2 m 통로 가운데는 여유 0.44 m 라 그대로, 폭 0.6 m 틈은 여유 0.14 m 라 줄인다
+        wide = select(scan(corridor(1.2, 6.0)), ANGLES, FAST, speed=2.0)
+        narrow = select(scan(corridor(0.6, 6.0)), ANGLES, FAST, speed=2.0)
+        assert wide.stem_clear > FAST.clear_fast
+        assert plan_speed(narrow, FAST, None, 2.0) < plan_speed(wide, FAST, None, 2.0)
+        assert plan_speed(narrow, FAST, None, 2.0) == pytest.approx(
+            np.interp(narrow.stem_clear, [0.05, 0.3], [0.5, 2.0]), abs=1e-6)

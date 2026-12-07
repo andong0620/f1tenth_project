@@ -21,6 +21,13 @@ ROS·f1sim 없이 numpy + matplotlib + pyyaml (+ OpenCV 있으면 빠름) 만으
 
 차: 축간 0.323 m, 조향 왼쪽 20° / 오른쪽 13°, 변화율 180°/s, 명령 지연 0.25 s, 최고 0.7 m/s (차선 0.6 m/s)
 
+환경변수 (12/3~12/7 추가)
+- SIM_TEAM_PARAMS=<팀 repo>: 팀 safe.yaml 의 dwa_planner 값과 실측 차체(원 5개, 라이다 0.265 m)
+- SIM_LEFT_DEG / SIM_RIGHT_DEG: 차의 조향 한계. SIM_SET="이름=값 ...": DWA·코스 기억 파라미터 덮어쓰기
+- SIM_DROPOUT=duct|1203|none, SIM_RECOVER=1: DWA 가 막혀 서면 짧게 후진
+- SIM_PHYS=1: 가감속 한계(3.0 / 4.0 m/s²)와 옆 가속도 한계 SIM_MU(기본 4.0 m/s², 넘으면 덜 돈다). 고속 비교는 꼭 켠다
+- SIM_FAST=1: config/dwa_fast.yaml (fast 브랜치의 고속 DWA 값)
+
 방법 (덕트 구간에서만 다르다)
 - team       : 팀 레포 repackage 스택 그대로 (plan_walls/plan_gap + tracking + ModeManager AEB, RECOVER 끔). --team-repo
 - wall+gap   : 이 레포의 follow_walls, 장애물이 보이면 follow_gap (팀 mode_manager 와 같은 장애물 판정)
@@ -244,8 +251,11 @@ def load_params():
         dp = M['DwaParams'](**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()
                                if k in M['DwaParams'].__dataclass_fields__})
     cp = C.CourseParams(**{k: v for k, v in c.items() if k in C.CourseParams.__dataclass_fields__})
-    # 실험용 덮어쓰기: 환경변수 SIM_SET="horizon=2.4 look=3.0" (dwa 와 course 파라미터 이름으로)
     import dataclasses
+    if os.environ.get('SIM_FAST', '') == '1':   # config/dwa_fast.yaml 을 덮어쓴다 (fast 브랜치)
+        f = yaml.safe_load(open(ROOT / 'config' / 'dwa_fast.yaml', encoding='utf-8'))['dwa']['ros__parameters']
+        dp = dataclasses.replace(dp, **{k: v for k, v in f.items() if k in dp.__dataclass_fields__})
+    # 실험용 덮어쓰기: 환경변수 SIM_SET="horizon=2.4 look=3.0" (dwa 와 course 파라미터 이름으로)
     for kv in os.environ.get('SIM_SET', '').split():
         k, v = kv.split('=')
         if k in dp.__dataclass_fields__:
@@ -297,6 +307,20 @@ class TeamStack:
             self.m.on_command(mode, steer, cmd, t)
         out = self.m.output(t)
         return out.steer, out.speed
+
+
+PHYS = dict(on=os.environ.get('SIM_PHYS', '') == '1', a_acc=3.0, a_dec=4.0, mu=float(os.environ.get('SIM_MU', 4.0)))
+# a_acc: 팀 fast.yaml max_accel 3.0. a_dec: 12/3 bag 에서 본 감속 2.9 m/s² 보다 조금 크게.
+# mu: 옆 가속도 한계 (m/s²). 12/3 2111 에서 2.9 m/s² 까지 덜 돌지 않았다 (1.48 m/s, 14.5° 가 실제 14.7°). 진짜 한계는 모른다.
+
+
+def next_corner(state, course, cp):
+    """코스 기억 상태에서 다음 큰 코너(snap_turn_deg 이상)까지 거리. 없으면 None."""
+    if state is None or not state.active:
+        return None
+    big = np.abs(np.degrees(course.turns)) >= cp.snap_turn_deg
+    ahead = [j for j in range(max(state.k, 0), len(course.turns)) if big[j] and course.s_at[j] > state.s - 0.3]
+    return float(course.s_at[ahead[0]] - state.s) if ahead else None
 
 
 REC = dict(on=os.environ.get('SIM_RECOVER', '') == '1', after_s=1.0, speed=0.5, dist=0.4, max_s=1.5, tries=3,
@@ -402,15 +426,28 @@ def run(method, direction, trial, laps, deform, n_boxes, keep_path=False, corner
                 goal = C.course_goal(C.course_state_from_pose(course, cx, cy, yaw - np.pi), course, cp)
             else:
                 goal = None
-            cmd_steer, cmd_v = M['follow_dwa'](r, angles, dp, prev_steer=cmd_steer, speed=v, goal=goal)
+            corner = None
+            if goal is not None and method == 'dwa+memory':
+                corner = next_corner(mem, course, cp)
+            elif goal is not None:
+                corner = next_corner(C.course_state_from_pose(course, cx, cy, yaw - np.pi), course, cp)
+            kw = dict(corner_dist=corner) if 'corner_dist' in M['follow_dwa'].__code__.co_varnames else {}
+            cmd_steer, cmd_v = M['follow_dwa'](r, angles, dp, prev_steer=cmd_steer, speed=v, goal=goal, **kw)
             if REC['on']:   # DWA 가 막혀 섰을 때 짧게 후진 (팀 mode_manager RECOVER 와 같은 꼴, 트리거만 DWA 무효)
                 cmd_steer, cmd_v = recover_step(rec, r, angles, cmd_steer, cmd_v, v, t, dt)
         queue.append((cmd_steer, cmd_v))
         want, v_cmd = queue.pop(0)
         want = float(np.clip(want, -right, left))
         steer_act += float(np.clip(want - steer_act, -rate, rate))
-        v = v_cmd
-        dyaw = v / CAR['wheelbase'] * np.tan(steer_act) * dt
+        if PHYS['on']:   # 가감속 한계, 옆 가속도가 mu 를 넘으면 미끄러져 덜 돈다 (언더스티어)
+            v += float(np.clip(v_cmd - v, -PHYS['a_dec'] * dt, PHYS['a_acc'] * dt))
+            kappa = np.tan(steer_act) / CAR['wheelbase']
+            if v > 0.1 and abs(kappa) * v * v > PHYS['mu']:
+                kappa = np.sign(kappa) * PHYS['mu'] / (v * v)
+            dyaw = v * kappa * dt
+        else:
+            v = v_cmd
+            dyaw = v / CAR['wheelbase'] * np.tan(steer_act) * dt
         x += v * np.cos(yaw + dyaw / 2) * dt
         y += v * np.sin(yaw + dyaw / 2) * dt
         yaw += dyaw
@@ -434,7 +471,7 @@ def run(method, direction, trial, laps, deform, n_boxes, keep_path=False, corner
                 true = (ts.s, ts.d, ts.psi)
                 if mem is not None and mem.active:
                     est = (mem.s, mem.d, mem.psi)
-            trace.append((x, y, duct, goal is not None) + tuple(est) + tuple(true))
+            trace.append((x, y, duct, goal is not None) + tuple(est) + tuple(true) + (v, steer_act, cmd_v, t))
         if body_hits(world, x, y, yaw):
             result = 'crash'
             break
